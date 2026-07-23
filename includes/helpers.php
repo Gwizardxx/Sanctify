@@ -3,7 +3,8 @@
  * Helper Functions
  * 
  * Provides utility functions for sanitization, CSRF protection,
- * flash messages, and safe redirects.
+ * flash messages, safe redirects, admin authorization, status badges,
+ * and theme management.
  */
 
 /**
@@ -64,7 +65,7 @@ function verify_csrf(string $token): bool
 /**
  * Set a flash message in the session.
  *
- * @param string $key   The message type (e.g., 'success', 'error', 'info').
+ * @param string $key   The message type (e.g., 'success', 'error', 'info', 'warning').
  * @param string $message The message content.
  */
 function flash(string $key, string $message): void
@@ -100,7 +101,7 @@ function display_flashes(): string
     foreach ($types as $type) {
         $message = get_flash($type);
         if ($message !== null) {
-            $html .= '<div class="alert alert-' . $type . '">';
+            $html .= '<div class="alert alert-' . $type . ' animate-fade-in">';
             $html .= '<span class="alert-message">' . sanitize_output($message) . '</span>';
             $html .= '<button class="alert-close" onclick="this.parentElement.remove()">&times;</button>';
             $html .= '</div>';
@@ -150,4 +151,99 @@ function is_valid_email(string $email): bool
 function trim_inputs(array $data): array
 {
     return array_map('trim', $data);
+}
+
+/**
+ * Check if current logged in user has Administrator privileges.
+ *
+ * @return bool True if admin, false otherwise.
+ */
+function is_admin(): bool
+{
+    return isset($_SESSION['role']) && $_SESSION['role'] === 'admin';
+}
+
+/**
+ * Ensure current user is an Administrator.
+ * Redirects non-admins to dashboard with an error message.
+ */
+function require_admin(): void
+{
+    if (!is_admin()) {
+        flash('error', 'Access denied. Administrator privileges required.');
+        redirect('dashboard.php');
+    }
+}
+
+/**
+ * Get current user role label.
+ *
+ * @return string 'Administrator' or 'Member'
+ */
+function get_user_role_label(): string
+{
+    return is_admin() ? 'Administrator' : 'Member';
+}
+
+/**
+ * Get theme preference for current session (default 'dark')
+ *
+ * @return string 'dark' or 'light'
+ */
+function get_theme_preference(): string
+{
+    return $_SESSION['theme'] ?? 'dark';
+}
+
+/**
+ * Render a formatted status badge HTML element for submissions and events.
+ *
+ * @param string $status The status string (e.g. 'pending', 'approved', 'rejected', 'upcoming', 'ongoing', 'completed')
+ * @return string HTML badge element
+ */
+function render_status_badge(string $status): string
+{
+    $status = strtolower($status);
+    $badge_class = 'badge-secondary';
+    $label = ucfirst($status);
+
+    switch ($status) {
+        case 'approved':
+        case 'ongoing':
+        case 'completed':
+            $badge_class = 'badge-success';
+            break;
+        case 'pending':
+        case 'upcoming':
+            $badge_class = 'badge-warning';
+            break;
+        case 'rejected':
+        case 'cancelled':
+            $badge_class = 'badge-error';
+            break;
+    }
+
+    return '<span class="badge ' . $badge_class . '">' . sanitize_output($label) . '</span>';
+}
+
+/**
+ * Log user activity into activity_logs table.
+ *
+ * @param PDO $pdo Database connection handle
+ * @param int|null $user_id User ID or null
+ * @param string $action Activity description
+ */
+function log_activity(PDO $pdo, ?int $user_id, string $action): void
+{
+    try {
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+        $stmt = $pdo->prepare('INSERT INTO activity_logs (user_id, action, ip_address) VALUES (:user_id, :action, :ip)');
+        $stmt->execute([
+            ':user_id' => $user_id,
+            ':action'  => $action,
+            ':ip'      => $ip
+        ]);
+    } catch (Exception $e) {
+        // Silently fail logging if error occurs
+    }
 }

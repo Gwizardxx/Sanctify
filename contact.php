@@ -1,16 +1,14 @@
 <?php
 /**
- * Contact Us Page
+ * Contact & Request Submission Page
  * 
- * Contains a form for Name, Email, Subject, and Message.
- * Submitting the form stores data in the contact_submissions table.
- * Server-side validation and CSRF protection applied.
+ * Allows users to submit messages or formal requests to administrators.
  */
 
 require_once __DIR__ . '/includes/auth.php';
 
 $page_title = 'Contact Us';
-$page_subtitle = 'Send us a message';
+$page_subtitle = 'Send a message or submit a request to administration';
 $current_page = 'contact';
 
 $pdo = getDBConnection();
@@ -27,56 +25,33 @@ $old['name'] = $user['display_name'] ?: $user['username'];
 $old['email'] = $user['email'];
 
 if (is_post()) {
-    // Verify CSRF token
     if (!verify_csrf($_POST['csrf_token'] ?? '')) {
         $errors[] = 'Invalid form submission. Please try again.';
     } else {
-        // Sanitize and trim inputs
         $name = trim($_POST['name'] ?? '');
         $email = trim($_POST['email'] ?? '');
         $subject = trim($_POST['subject'] ?? '');
         $message = trim($_POST['message'] ?? '');
 
-        // Preserve old input
         $old = compact('name', 'email', 'subject', 'message');
 
-        // ---- Validation ----
-
-        // Name validation
         if (empty($name)) {
-            $errors[] = 'Name is required.';
-        } elseif (strlen($name) > 100) {
-            $errors[] = 'Name must not exceed 100 characters.';
+            $errors[] = 'Full name is required.';
         }
-
-        // Email validation
-        if (empty($email)) {
-            $errors[] = 'Email is required.';
-        } elseif (!is_valid_email($email)) {
-            $errors[] = 'Please enter a valid email address.';
-        } elseif (strlen($email) > 100) {
-            $errors[] = 'Email must not exceed 100 characters.';
+        if (empty($email) || !is_valid_email($email)) {
+            $errors[] = 'Valid email address is required.';
         }
-
-        // Subject validation
         if (empty($subject)) {
             $errors[] = 'Subject is required.';
-        } elseif (strlen($subject) > 200) {
-            $errors[] = 'Subject must not exceed 200 characters.';
         }
-
-        // Message validation
-        if (empty($message)) {
-            $errors[] = 'Message is required.';
-        } elseif (strlen($message) < 10) {
+        if (empty($message) || strlen($message) < 10) {
             $errors[] = 'Message must be at least 10 characters long.';
         }
 
-        // ---- Insert Submission ----
         if (empty($errors)) {
             $stmt = $pdo->prepare(
-                'INSERT INTO contact_submissions (user_id, name, email, subject, message)
-                 VALUES (:user_id, :name, :email, :subject, :message)'
+                'INSERT INTO contact_submissions (user_id, name, email, subject, message, status)
+                 VALUES (:user_id, :name, :email, :subject, :message, "pending")'
             );
             $stmt->execute([
                 ':user_id' => $user_id,
@@ -86,8 +61,9 @@ if (is_post()) {
                 ':message' => $message,
             ]);
 
-            flash('success', 'Your message has been submitted successfully!');
-            redirect('contact.php');
+            log_activity($pdo, $user_id, 'User submitted contact request: ' . $subject);
+            flash('success', 'Your request has been submitted successfully! Administrators will review it shortly.');
+            redirect('submissions.php');
         }
     }
 }
@@ -95,11 +71,11 @@ if (is_post()) {
 require_once __DIR__ . '/includes/header.php';
 ?>
 
-<div class="card animate-fade-in-up" style="max-width: 700px;">
+<div class="card animate-fade-in-up" style="max-width: 760px; margin: 0 auto;">
     <div class="card-header">
         <div>
-            <h3 class="card-title">Send a Message</h3>
-            <p class="card-subtitle">Fill out the form below and we'll get back to you shortly.</p>
+            <h3 class="card-title">Send a Request / Contact Us</h3>
+            <p class="card-subtitle">Fill out the details below. Requests are routed to administrators for approval.</p>
         </div>
     </div>
 
@@ -127,7 +103,6 @@ require_once __DIR__ . '/includes/header.php';
                     class="form-control" 
                     placeholder="Your full name"
                     value="<?php echo sanitize_output($old['name']); ?>"
-                    maxlength="100"
                     required
                 >
             </div>
@@ -141,41 +116,39 @@ require_once __DIR__ . '/includes/header.php';
                     class="form-control" 
                     placeholder="you@example.com"
                     value="<?php echo sanitize_output($old['email']); ?>"
-                    maxlength="100"
                     required
                 >
             </div>
         </div>
 
         <div class="form-group">
-            <label for="subject">Subject</label>
+            <label for="subject">Subject / Request Title</label>
             <input 
                 type="text" 
                 id="subject" 
                 name="subject" 
                 class="form-control" 
-                placeholder="What is this about?"
+                placeholder="What is this request or inquiry regarding?"
                 value="<?php echo sanitize_output($old['subject']); ?>"
-                maxlength="200"
                 required
             >
         </div>
 
         <div class="form-group">
-            <label for="message">Message</label>
+            <label for="message">Detailed Message / Description</label>
             <textarea 
                 id="message" 
                 name="message" 
                 class="form-control" 
-                placeholder="Write your message here (minimum 10 characters)..."
-                rows="6"
+                placeholder="Describe your request or message in detail (minimum 10 characters)..."
+                rows="5"
                 required
             ><?php echo sanitize_output($old['message']); ?></textarea>
         </div>
 
-        <div style="display: flex; gap: 1rem; align-items: center;">
+        <div style="display: flex; gap: 1rem; align-items: center; margin-top: 1.5rem;">
             <button type="submit" class="btn btn-primary btn-lg">
-                Send Message
+                Submit Request
             </button>
             <a href="submissions.php" class="btn btn-secondary">View Past Submissions</a>
         </div>
